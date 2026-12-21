@@ -155,10 +155,24 @@
     }
     updateHeaderBadges();
   }
-
-  function applyTheme() {
-    document.documentElement.classList.toggle('dark', state.theme === 'dark');
-    if ($('themeIcon')) $('themeIcon').textContent = state.theme === 'dark' ? '☀️' : '🌙';
+    if (baseUrl) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch(`${baseUrl}/health`, { method: 'GET', signal: controller.signal });
+        clearTimeout(timer);
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+          if (txt) txt.textContent = 'AI লাইভ';
+          return;
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+    if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+    if (txt) txt.textContent = 'AI প্রস্তুত';
   }
 
   function applyLanguage() {
@@ -389,7 +403,9 @@
       return { unit: null, subunit: null, microTopic: '', nanoTopic: '' };
     }
     const unit = syllabusData.units.find((u) => u.id === state.activeUnitId) || syllabusData.units[0];
-    const subunit = (unit.subunits || []).find((s) => s.id === state.activeSubunitId) || unit.subunits[0];
+    const subunits = Array.isArray(unit.subunits) ? unit.subunits : [];
+    const subunit = subunits.find((s) => s.id === state.activeSubunitId) || subunits[0] || null;
+    if (!subunit) return { unit, subunit: null, microTopic: '', nanoTopic: '' };
     const topics = syllabusData.micro_topics?.[subunit.id] || [];
     const microTopic = topics.includes(state.activeMicroTopic) ? state.activeMicroTopic : (topics[0] || '');
     const nanoTopics = getNanoTopicsFor(subunit.id, microTopic);
@@ -1382,13 +1398,13 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
   }
 
   async function loadSyllabusJson() {
-    const candidates = ['./syllabus.json', 'syllabus.json', './syllabus (1).json'];
+    const candidates = ['./syllabus.json', 'syllabus.json', './syllabus (1).json', 'syllabus (1).json'];
     for (const path of candidates) {
       try {
         const res = await fetch(path, { cache: 'no-store' });
         if (res.ok) {
           const parsed = await res.json();
-          if (parsed && Array.isArray(parsed.units)) return parsed;
+          if (parsed && Array.isArray(parsed.units) && parsed.units.length > 0) return parsed;
         }
       } catch {
         // Try next candidate path
@@ -1412,11 +1428,12 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
       }
       renderSyllabusTree();
       updateTopicHeader();
-      switchTab(state.activeTab || 'study');
+      $('corsWarning')?.classList.add('hidden');
     } else {
       $('corsWarning')?.classList.remove('hidden');
-      switchTab(state.activeTab || 'study');
     }
+
+    switchTab(state.activeTab || 'study');
 
     $('syllabusSearch')?.addEventListener('input', (e) => renderSyllabusTree(e.target.value));
     $('sidebarOverlay')?.addEventListener('click', closeMobileSidebar);
