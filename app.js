@@ -626,6 +626,56 @@ Return ONLY a valid JSON object:
   }
 
   // ==================== MCQ ENGINE ====================
+  function normalizeMcqItem(item, { unit, subunit, microTopic, difficulty, fallbackIndex = 0 }) {
+    const rawOptions = item?.options && typeof item.options === 'object' ? item.options : {};
+    const options = {
+      A: String(rawOptions.A || rawOptions.a || '').trim(),
+      B: String(rawOptions.B || rawOptions.b || '').trim(),
+      C: String(rawOptions.C || rawOptions.c || '').trim(),
+      D: String(rawOptions.D || rawOptions.d || '').trim()
+    };
+
+    const listOrStatements = Array.isArray(item?.list_or_statements)
+      ? item.list_or_statements.map((x) => String(x || '').trim()).filter(Boolean)
+      : [];
+
+    const topicContext = microTopic || subunit?.title_sa || unit?.title_sa || 'संस्कृत-नेट (Code 25)';
+    let questionText = String(item?.question_sanskrit || item?.question || '').trim();
+
+    // যদি প্রশ্ন ফাঁকা থাকে বা শুধু বিকল্পের মতো অসম্পূর্ণ থাকে, তবে প্রাসঙ্গিক শিরোনাম জুড়ে দিন
+    if (!questionText || questionText.length < 8) {
+      questionText = `${topicContext} — एतत् सम्बन्धि समुचितं विकल्पं चिनुत (प्रश्नः #${fallbackIndex + 1})।`;
+    }
+
+    // যদি কোনো বিকল্প একদম খালি থাকে, তবে অর্থহীন ফাঁকা বক্স এড়াতে স্পষ্ট লেবেল দিন
+    ['A', 'B', 'C', 'D'].forEach((k) => {
+      if (!options[k]) {
+        options[k] = `${topicContext} सम्बद्धः विकल्पः ${k}`;
+      }
+    });
+
+    const rawCorrect = String(item?.correct_option || 'A').trim().toUpperCase().charAt(0);
+    const correctOption = ['A', 'B', 'C', 'D'].includes(rawCorrect) ? rawCorrect : 'A';
+
+    const explanation = String(
+      item?.explanation_bengali ||
+      item?.explanation ||
+      `${topicContext} বিষয়ের সঠিক উত্তর হলো (${correctOption})।`
+    ).trim();
+
+    return {
+      type: String(item?.type || 'NTA JRF MCQ').trim(),
+      difficulty: String(item?.difficulty || difficulty || 'JRF').trim(),
+      question_sanskrit: questionText,
+      list_or_statements: listOrStatements,
+      options,
+      correct_option: correctOption,
+      source_reference: String(item?.source_reference || 'प्रामाणिक ग्रन्थ').trim(),
+      explanation_bengali: explanation,
+      concept_tag: String(item?.concept_tag || `concept_${Date.now()}_${fallbackIndex}`).trim()
+    };
+  }
+
   async function fetchFreshMcqs({ unit, subunit, microTopic = '', count = 5, difficulty = 'JRF', pattern = 'MIXED', customFocus = '' }) {
     const avoidList = state.recentConcepts.slice(-20).join(', ') || 'None';
     const focusLabel = microTopic ? ` | Micro-topic: ${microTopic}` : '';
@@ -633,9 +683,16 @@ Return ONLY a valid JSON object:
 
     const prompt = `
 You are an NTA UGC NET-JRF Sanskrit (Code 25) Chief Paper Setter.
-Generate ${count} brand-new, challenging MCQs strictly from: ${scopeText}
+Generate ${count} brand-new, challenging, COMPLETE MCQs strictly from: ${scopeText}
 Difficulty: ${difficulty} | Pattern: ${pattern}
 Avoid repeating: [${avoidList}]
+
+CRITICAL QUALITY RULES:
+1. Every question MUST have a clear, complete "question_sanskrit" stating what is being asked (never leave it blank or put only options).
+2. For Match List, Assertion-Reason, Statement I & II, Multi-Statement, or Chronological questions, put the items/statements in "list_or_statements".
+3. All four options (A, B, C, D) must be full, distinct, meaningful answers.
+4. "explanation_bengali" must clearly explain why the correct option is right and why others are wrong.
+
 Return ONLY a valid JSON array of ${count} objects with keys:
 type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), correct_option, source_reference, explanation_bengali, concept_tag.
 `;
@@ -644,9 +701,9 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
 
     const ts = Date.now();
     return arr.map((item, idx) => {
-      const tag = item.concept_tag || `concept_${ts}_${idx}`;
-      if (!state.recentConcepts.includes(tag)) {
-        state.recentConcepts.push(tag);
+      const clean = normalizeMcqItem(item, { unit, subunit, microTopic, difficulty, fallbackIndex: idx });
+      if (!state.recentConcepts.includes(clean.concept_tag)) {
+        state.recentConcepts.push(clean.concept_tag);
         if (state.recentConcepts.length > 40) state.recentConcepts.shift();
       }
       return {
@@ -654,15 +711,7 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
         unit_id: unit ? unit.id : 'mixed',
         subunit_id: subunit ? subunit.id : 'mixed',
         micro_topic: microTopic || '',
-        type: item.type || 'NTA JRF MCQ',
-        difficulty: item.difficulty || difficulty,
-        question_sanskrit: item.question_sanskrit || '',
-        list_or_statements: Array.isArray(item.list_or_statements) ? item.list_or_statements : [],
-        options: item.options || { A: '', B: '', C: '', D: '' },
-        correct_option: String(item.correct_option || 'A').trim().toUpperCase().charAt(0),
-        source_reference: item.source_reference || 'प्रामाणिक ग्रन्थ',
-        explanation_bengali: item.explanation_bengali || '',
-        concept_tag: tag,
+        ...clean,
         userSelected: null
       };
     });
