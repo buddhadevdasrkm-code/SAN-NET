@@ -803,24 +803,29 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
       location.reload();
     });
 
-    $('btnQuickNotes').addEventListener('click', () => { switchTab('study'); generateDeepNotes(false); });
-    $('btnRegenerateNotes').addEventListener('click', () => generateDeepNotes(true));
-    $('btnQuickMcq').addEventListener('click', () => { switchTab('mcq'); handleGenerateMcqs(); });
-    $('btnGenerateMcq').addEventListener('click', handleGenerateMcqs);
-    $('chkBookmarkedOnly').addEventListener('change', renderMcqFeed);
-    $('btnWeakAreaDrill').addEventListener('click', runWeakAreaDrill);
-    $('btnWeakDrillFromMcq').addEventListener('click', runWeakAreaDrill);
+    $('btnQuickNotes')?.addEventListener('click', () => { switchTab('study'); generateDeepNotes(false); });
+    $('btnRegenerateNotes')?.addEventListener('click', () => generateDeepNotes(true));
+    $('btnQuickMcq')?.addEventListener('click', () => { switchTab('mcq'); handleGenerateMcqs(); });
+    $('btnGenerateMcq')?.addEventListener('click', handleGenerateMcqs);
+    $('chkBookmarkedOnly')?.addEventListener('change', renderMcqFeed);
+    $('btnWeakAreaDrill')?.addEventListener('click', runWeakAreaDrill);
+    $('btnWeakDrillFromMcq')?.addEventListener('click', runWeakAreaDrill);
 
-    $('btnStartCbt').addEventListener('click', startCbtExam);
-    $('btnSubmitCbt').addEventListener('click', (e) => {
+    $('btnStartCbt')?.addEventListener('click', startCbtExam);
+    $('btnSubmitCbt')?.addEventListener('click', (e) => {
       if (!isDoubleClickConfirmed(e.currentTarget, 'পরীক্ষা জমা দিতে আবার ক্লিক করুন।')) return;
       submitCbtExam();
     });
-    $('btnCbtClear').addEventListener('click', () => { delete cbt.answers[cbt.currentIndex]; cbt.status[cbt.currentIndex] = 'not_answered'; renderCbtQuestion(); renderCbtPalette(); });
-    $('btnCbtPrev').addEventListener('click', () => { if (cbt.currentIndex > 0) { cbt.currentIndex -= 1; renderCbtQuestion(); renderCbtPalette(); } });
-    $('btnCbtSaveNext').addEventListener('click', () => { cbt.status[cbt.currentIndex] = cbt.answers[cbt.currentIndex] ? 'answered' : 'not_answered'; if (cbt.currentIndex < cbt.questions.length - 1) cbt.currentIndex += 1; renderCbtQuestion(); renderCbtPalette(); });
-    $('btnCbtMarkReview').addEventListener('click', () => { cbt.status[cbt.currentIndex] = cbt.answers[cbt.currentIndex] ? 'answered_marked' : 'marked'; if (cbt.currentIndex < cbt.questions.length - 1) cbt.currentIndex += 1; renderCbtQuestion(); renderCbtPalette(); });
+    $('btnCbtClear')?.addEventListener('click', () => { delete cbt.answers[cbt.currentIndex]; cbt.status[cbt.currentIndex] = 'not_answered'; renderCbtQuestion(); renderCbtPalette(); });
+    $('btnCbtPrev')?.addEventListener('click', () => { if (cbt.currentIndex > 0) { cbt.currentIndex -= 1; renderCbtQuestion(); renderCbtPalette(); } });
+    $('btnCbtSaveNext')?.addEventListener('click', () => { cbt.status[cbt.currentIndex] = cbt.answers[cbt.currentIndex] ? 'answered' : 'not_answered'; if (cbt.currentIndex < cbt.questions.length - 1) cbt.currentIndex += 1; renderCbtQuestion(); renderCbtPalette(); });
+    $('btnCbtMarkReview')?.addEventListener('click', () => { cbt.status[cbt.currentIndex] = cbt.answers[cbt.currentIndex] ? 'answered_marked' : 'marked'; if (cbt.currentIndex < cbt.questions.length - 1) cbt.currentIndex += 1; renderCbtQuestion(); renderCbtPalette(); });
   }
 
-  document.addEventListener('DOMContentLoaded', init);
+  document.addEventListener('DOMContentLoaded', () => {
+    init().catch((err) => {
+      console.error('Init failed:', err);
+      showToast('অ্যাপ চালু করতে সমস্যা হয়েছে। পেজ রিফ্রেশ করুন।', 5000);
+    });
+  });
 })();
