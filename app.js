@@ -5,6 +5,7 @@
 
   /**
    * Cloudflare Worker Proxy URL for Gemini API calls.
+   * All billing/API calls route through this server proxy.
    */
   const WORKER_PROXY_URL = 'https://workers-playground-blue-brook-e550.buddhadev-das-rkmvu.workers.dev';
 
@@ -13,14 +14,24 @@
       prefs: 'পছন্দ',
       syllabus_tree: 'সম্পূর্ণ সিলেবাস (১০ ইউনিট)',
       deep_study_title: 'गहन अध्ययन / গভীর পাঠ ও তুলনামূলক ছক',
-      tabs: { study: 'গভীর পাঠ', mcq: 'অফুরন্ত MCQ', cbt: 'NTA মক টেস্ট', analytics: 'অ্যানালিটিক্স' },
+      tabs: {
+        study: 'গভীর পাঠ',
+        mcq: 'অফুরন্ত MCQ',
+        cbt: 'NTA মক টেস্ট',
+        analytics: 'অ্যানালিটিক্স'
+      },
       langBtn: 'संस्कृतम्'
     },
     sa: {
       prefs: 'व्यवस्था',
       syllabus_tree: 'सम्पूर्णः पाठ्यक्रमः (१० भागाः)',
       deep_study_title: 'गहनम् अध्ययनं तुलनात्मककोष्ठकं च',
-      tabs: { study: 'गहनपाठः', mcq: 'अनन्त-प्रश्नाः', cbt: 'NTA परीक्षा', analytics: 'विश्लेषणम्' },
+      tabs: {
+        study: 'गहनपाठः',
+        mcq: 'अनन्त-प्रश्नाः',
+        cbt: 'NTA परीक्षा',
+        analytics: 'विश्लेषणम्'
+      },
       langBtn: 'বাংলা'
     }
   };
@@ -38,7 +49,11 @@
     generatedMcqs: [],
     bookmarks: [],
     recentConcepts: [],
-    stats: { totalAttempted: 0, totalCorrect: 0, subunitStats: {} }
+    stats: {
+      totalAttempted: 0,
+      totalCorrect: 0,
+      subunitStats: {}
+    }
   };
 
   let syllabusData = null;
@@ -47,12 +62,21 @@
   const COOLDOWN_MS = 900;
 
   let cbt = {
-    active: false, questions: [], currentIndex: 0,
-    answers: {}, status: {}, negativeMarking: false, secondsLeft: 0, timerId: null
+    active: false,
+    questions: [],
+    currentIndex: 0,
+    answers: {},
+    status: {},
+    negativeMarking: false,
+    secondsLeft: 0,
+    timerId: null
   };
 
   const $ = (id) => document.getElementById(id);
 
+  /**
+   * Escapes HTML special characters to prevent XSS in dynamic templates.
+   */
   function escapeHtml(str) {
     if (str === null || str === undefined) return '';
     return String(str)
@@ -62,6 +86,9 @@
       .replace(/"/g, '&quot;');
   }
 
+  /**
+   * Displays a non-blocking toast message at the bottom-right corner.
+   */
   function showToast(msg, duration = 3800) {
     const box = $('toastBox');
     if (!box) return;
@@ -71,6 +98,9 @@
     box._timer = setTimeout(() => box.classList.add('hidden'), duration);
   }
 
+  /**
+   * Opens or closes the study preferences modal.
+   */
   function showPrefsModal(open) {
     const modal = $('prefsModal');
     if (!modal) return;
@@ -78,6 +108,9 @@
     modal.classList.toggle('flex', Boolean(open));
   }
 
+  /**
+   * Toggles the responsive syllabus drawer on smaller viewports.
+   */
   function toggleMobileSidebar() {
     const sidebar = $('sidebar');
     const overlay = $('sidebarOverlay');
@@ -87,11 +120,17 @@
     overlay.classList.toggle('hidden', !isClosed);
   }
 
+  /**
+   * Closes the mobile syllabus drawer.
+   */
   function closeMobileSidebar() {
     $('sidebar')?.classList.add('-translate-x-full');
     $('sidebarOverlay')?.classList.add('hidden');
   }
 
+  /**
+   * Requires a second click within 4.5s for destructive actions without using confirm().
+   */
   function isDoubleClickConfirmed(buttonEl, warningMsg) {
     if (!buttonEl) return true;
     const now = Date.now();
@@ -104,6 +143,9 @@
     return false;
   }
 
+  /**
+   * Restores saved state from localStorage safely.
+   */
   function loadState() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
@@ -122,6 +164,9 @@
     }
   }
 
+  /**
+   * Persists state to localStorage with bounded MCQ history.
+   */
   function saveState() {
     try {
       const bmSet = new Set(state.bookmarks);
@@ -133,11 +178,17 @@
     updateHeaderBadges();
   }
 
+  /**
+   * Applies light/dark theme classes and icon.
+   */
   function applyTheme() {
     document.documentElement.classList.toggle('dark', state.theme === 'dark');
     if ($('themeIcon')) $('themeIcon').textContent = state.theme === 'dark' ? '☀️' : '🌙';
   }
 
+  /**
+   * Applies Bengali/Sanskrit UI labels.
+   */
   function applyLanguage() {
     const dict = I18N[state.lang] || I18N.bn;
     if ($('btnLangToggle')) $('btnLangToggle').textContent = dict.langBtn;
@@ -151,11 +202,21 @@
     });
   }
 
+  /**
+   * Updates header and sidebar counters.
+   */
   function updateHeaderBadges() {
-    if ($('sidebarSolvedBadge')) $('sidebarSolvedBadge').textContent = `${state.stats.totalAttempted} প্রশ্ন`;
-    if ($('memoryBufferBadge')) $('memoryBufferBadge').textContent = `মেমোরি বাফার: ${state.recentConcepts.length}টি টপিক সংরক্ষিত`;
+    if ($('sidebarSolvedBadge')) {
+      $('sidebarSolvedBadge').textContent = `${state.stats.totalAttempted} প্রশ্ন`;
+    }
+    if ($('memoryBufferBadge')) {
+      $('memoryBufferBadge').textContent = `মেমোরি বাফার: ${state.recentConcepts.length}টি টপিক সংরক্ষিত`;
+    }
   }
 
+  /**
+   * Checks health status of the Cloudflare Worker Gemini proxy.
+   */
   async function checkServiceHealth() {
     const dot = $('serviceStatusDot');
     const txt = $('serviceStatusText');
@@ -184,6 +245,9 @@
     }
   }
 
+  /**
+   * Binds global delegated event listeners once.
+   */
   function bindGlobalDelegation() {
     if (document.body.dataset.sannetDelegated === '1') return;
     document.body.dataset.sannetDelegated = '1';
@@ -296,6 +360,9 @@
     });
   }
 
+  /**
+   * Calls the backend Gemini proxy with rate-limit guard and error handling.
+   */
   async function callGeminiAPI(promptText, expectJson = true) {
     const baseUrl = WORKER_PROXY_URL.replace(/\/+$/, '');
     if (!baseUrl) {
@@ -343,6 +410,9 @@
     }
   }
 
+  /**
+   * Returns active unit, subunit, and isolated micro-topic.
+   */
   function getActiveUnitAndSubunit() {
     if (!syllabusData) return { unit: null, subunit: null, microTopic: '' };
     const unit = syllabusData.units.find((u) => u.id === state.activeUnitId) || syllabusData.units[0];
@@ -407,7 +477,9 @@
         }
         const btn = document.createElement('button');
         btn.className = `w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-start gap-2 transition ${
-          isActive ? 'bg-saffron-500 text-white font-semibold shadow-sm' : 'hover:bg-slate-200/60 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+          isActive
+            ? 'bg-saffron-500 text-white font-semibold shadow-sm'
+            : 'hover:bg-slate-200/60 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
         }`;
         btn.innerHTML = `<span class="w-2 h-2 rounded-full mt-1.5 shrink-0 ${isActive ? 'bg-white' : dotColor}"></span><span class="leading-snug">${escapeHtml(sub.title_bn)}</span>`;
         btn.addEventListener('click', () => {
@@ -485,22 +557,23 @@
   function renderSourceTextContent(data, topicLabel) {
     const body = $('sourceModalBody');
     if (!body) return;
-    const passages = Array.isArray(data?.passages) ? data.passages : [];
+    const safeData = data && typeof data === 'object' ? data : {};
+    const passages = Array.isArray(safeData.passages) ? safeData.passages : [];
     const passagesHtml = passages.map((p, idx) => `
       <div class="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-900/60 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span class="font-bold text-saffron-700 dark:text-amber-300">অংশ #${idx + 1}</span>
-          <span class="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 font-semibold">${escapeHtml(p.reference || topicLabel)}</span>
+          <span class="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 font-semibold">${escapeHtml(p?.reference || topicLabel)}</span>
         </div>
-        <p class="sanskrit-text text-base font-semibold text-slate-900 dark:text-amber-100 whitespace-pre-line">${escapeHtml(p.sanskrit_text || '')}</p>
-        ${p.padaccheda ? `<p class="text-xs text-slate-600 dark:text-slate-300"><strong class="text-slate-800 dark:text-slate-100">পদচ্ছেদ:</strong> <span class="sanskrit-text">${escapeHtml(p.padaccheda)}</span></p>` : ''}
-        ${p.meaning_bn ? `<p class="text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-200"><strong class="text-emerald-700 dark:text-emerald-300">বঙ্গানুবাদ:</strong> ${escapeHtml(p.meaning_bn)}</p>` : ''}
+        <p class="sanskrit-text text-base font-semibold text-slate-900 dark:text-amber-100 whitespace-pre-line">${escapeHtml(p?.sanskrit_text || '')}</p>
+        ${p?.padaccheda ? `<p class="text-xs text-slate-600 dark:text-slate-300"><strong class="text-slate-800 dark:text-slate-100">পদচ্ছেদ:</strong> <span class="sanskrit-text">${escapeHtml(p.padaccheda)}</span></p>` : ''}
+        ${p?.meaning_bn ? `<p class="text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-200"><strong class="text-emerald-700 dark:text-emerald-300">বঙ্গানুবাদ:</strong> ${escapeHtml(p.meaning_bn)}</p>` : ''}
       </div>`).join('');
 
     body.innerHTML = `
       <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
-        <strong>গ্রন্থ/সূত্র:</strong> ${escapeHtml(data?.source_book || topicLabel)}
-        ${data?.overview_bn ? `<p class="mt-1.5 leading-relaxed">${escapeHtml(data.overview_bn)}</p>` : ''}
+        <strong>গ্রন্থ/সূত্র:</strong> ${escapeHtml(safeData.source_book || topicLabel)}
+        ${safeData.overview_bn ? `<p class="mt-1.5 leading-relaxed">${escapeHtml(safeData.overview_bn)}</p>` : ''}
       </div>
       <div class="space-y-3">${passagesHtml || '<p class="text-xs text-slate-500">মূল পাঠ্য পাওয়া যায়নি।</p>'}</div>`;
   }
@@ -618,12 +691,14 @@ Return ONLY a valid JSON object:
     const topics = syllabusData?.micro_topics?.[subunit.id] || [];
     const steps = syllabusData?.study_plan_template?.steps_per_micro_topic || [];
 
+    const sourceBtnHtml = `<button type="button" data-micro="${escapeHtml(microTopic)}" class="btn-open-source-text px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">📖 মূল পাঠ্যবই পড়ুন</button>`;
+
     const microBarHtml = topics.length ? `
       <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-bold text-slate-700 dark:text-slate-200">🧩 উপবিষয়সমূহ (আলাদা অধ্যয়ন):</span>
           <div class="flex items-center gap-2">
-            <button type="button" data-micro="${escapeHtml(microTopic)}" class="btn-open-source-text px-3 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">📖 মূল পাঠ্যবই পড়ুন</button>
+            ${sourceBtnHtml}
             <span class="text-[11px] text-slate-500">${topics.length}টি সূক্ষ্ম বিষয়</span>
           </div>
         </div>
@@ -637,7 +712,11 @@ Return ONLY a valid JSON object:
             }">${escapeHtml(t)}</button>`;
           }).join('')}
         </div>
-      </div>` : '';
+      </div>` : `
+      <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs font-bold text-slate-700 dark:text-slate-200">📚 ${escapeHtml(subunit.title_bn)}</span>
+        ${sourceBtnHtml}
+      </div>`;
 
     const doneSteps = state.microProgress[cacheKey] || [];
     const checklistHtml = steps.length ? `
@@ -703,7 +782,10 @@ Return ONLY a valid JSON object:
       ${microBarHtml}
       ${checklistHtml}
       <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-        <h3 class="text-lg font-bold sanskrit-text text-saffron-700 dark:text-amber-400">${escapeHtml(note.title)}</h3>
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <h3 class="text-lg font-bold sanskrit-text text-saffron-700 dark:text-amber-400">${escapeHtml(note.title)}</h3>
+          ${sourceBtnHtml}
+        </div>
         <p class="text-sm leading-relaxed text-slate-700 dark:text-slate-200">${escapeHtml(note.context)}</p>
       </div>
       <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
@@ -1020,8 +1102,14 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     if (!examQuestions.length) return;
 
     cbt = {
-      active: true, questions: examQuestions, currentIndex: 0, answers: {}, status: {},
-      negativeMarking: negative, secondsLeft: Math.max(examQuestions.length * 120, 300), timerId: null
+      active: true,
+      questions: examQuestions,
+      currentIndex: 0,
+      answers: {},
+      status: {},
+      negativeMarking: negative,
+      secondsLeft: Math.max(examQuestions.length * 120, 300),
+      timerId: null
     };
     examQuestions.forEach((_, i) => { cbt.status[i] = i === 0 ? 'not_answered' : 'not_visited'; });
     $('cbtSetupPanel')?.classList.add('hidden');
@@ -1097,7 +1185,8 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     const panel = $('cbtResultPanel');
     if (!panel) return;
     panel.classList.remove('hidden');
-    let correct = 0, wrong = 0;
+    let correct = 0;
+    let wrong = 0;
     cbt.questions.forEach((q, idx) => {
       const ans = cbt.answers[idx];
       if (!ans) return;
@@ -1128,7 +1217,8 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     bars.innerHTML = '';
     if (!syllabusData) return;
     syllabusData.units.forEach((unit) => {
-      let att = 0, cor = 0;
+      let att = 0;
+      let cor = 0;
       unit.subunits.forEach((s) => { const st = state.stats.subunitStats[s.id]; if (st) { att += st.attempted; cor += st.correct; } });
       const pct = att > 0 ? Math.round((cor / att) * 100) : 0;
       bars.innerHTML += `<div class="space-y-1"><div class="flex justify-between text-xs"><span class="font-semibold">Unit ${unit.number}: ${escapeHtml(unit.title_bn)}</span><span class="text-slate-500">${att > 0 ? `${pct}% (${cor}/${att})` : 'অভ্যাস হয়নি'}</span></div><div class="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div class="h-full rounded-full bg-emerald-500" style="width:${att > 0 ? Math.max(pct, 6) : 0}%"></div></div></div>`;
