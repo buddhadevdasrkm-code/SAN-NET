@@ -4,8 +4,7 @@
   const STORAGE_KEY = 'sanskrit_net_sadhana_public_v1';
 
   /**
-   * আপনার Cloudflare Worker Proxy URL এখানে স্থায়ীভাবে সেট করুন।
-   * পাবলিক ইউজাররা এটি দেখতে বা বদলাতে পারবে না; সব Gemini Billing API কল এখান দিয়ে যাবে।
+   * Cloudflare Worker Proxy URL for Gemini API calls.
    */
   const WORKER_PROXY_URL = 'https://workers-playground-blue-brook-e550.buddhadev-das-rkmvu.workers.dev';
 
@@ -35,6 +34,7 @@
     activeMicroTopic: '',
     microProgress: {},
     notesCache: {},
+    sourceTextCache: {},
     generatedMcqs: [],
     bookmarks: [],
     recentConcepts: [],
@@ -47,14 +47,8 @@
   const COOLDOWN_MS = 900;
 
   let cbt = {
-    active: false,
-    questions: [],
-    currentIndex: 0,
-    answers: {},
-    status: {},
-    negativeMarking: false,
-    secondsLeft: 0,
-    timerId: null
+    active: false, questions: [], currentIndex: 0,
+    answers: {}, status: {}, negativeMarking: false, secondsLeft: 0, timerId: null
   };
 
   const $ = (id) => document.getElementById(id);
@@ -118,6 +112,8 @@
           ...state,
           ...saved,
           microProgress: { ...(saved.microProgress || {}) },
+          notesCache: { ...(saved.notesCache || {}) },
+          sourceTextCache: { ...(saved.sourceTextCache || {}) },
           stats: { ...state.stats, ...(saved.stats || {}) }
         };
       }
@@ -300,7 +296,6 @@
     });
   }
 
-  // ==================== PUBLIC AUTOMATIC GEMINI PROXY CALL ====================
   async function callGeminiAPI(promptText, expectJson = true) {
     const baseUrl = WORKER_PROXY_URL.replace(/\/+$/, '');
     if (!baseUrl) {
@@ -361,6 +356,10 @@
     return microTopic ? `${subunitId}__${microTopic}` : subunitId;
   }
 
+  function getSourceCacheKey(subunitId, microTopic) {
+    return microTopic ? `src__${subunitId}__${microTopic}` : `src__${subunitId}`;
+  }
+
   // ==================== SYLLABUS TREE ====================
   function renderSyllabusTree(filterText = '') {
     const container = $('syllabusTree');
@@ -369,15 +368,14 @@
     container.innerHTML = '';
 
     syllabusData.units.forEach((unit) => {
-      const matchingSubs = unit.subunits.filter((s) => {
-        const topics = syllabusData.micro_topics?.[s.id] || [];
-        return !q ||
-          s.title_sa.toLowerCase().includes(q) ||
-          s.title_bn.toLowerCase().includes(q) ||
-          unit.title_sa.toLowerCase().includes(q) ||
-          unit.title_bn.toLowerCase().includes(q) ||
-          topics.some((t) => t.toLowerCase().includes(q));
-      });
+      const matchingSubs = unit.subunits.filter((s) =>
+        !q ||
+        s.title_sa.toLowerCase().includes(q) ||
+        s.title_bn.toLowerCase().includes(q) ||
+        unit.title_sa.toLowerCase().includes(q) ||
+        unit.title_bn.toLowerCase().includes(q) ||
+        (syllabusData.micro_topics?.[s.id] || []).some((m) => m.toLowerCase().includes(q))
+      );
       if (q && matchingSubs.length === 0) return;
 
       const details = document.createElement('details');
@@ -408,7 +406,6 @@
           dotColor = pct >= 70 ? 'bg-emerald-500' : pct >= 50 ? 'bg-amber-500' : 'bg-rose-500';
         }
         const btn = document.createElement('button');
-        btn.type = 'button';
         btn.className = `w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-start gap-2 transition ${
           isActive ? 'bg-saffron-500 text-white font-semibold shadow-sm' : 'hover:bg-slate-200/60 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
         }`;
@@ -443,6 +440,129 @@
     if ($('activeSubunitBn')) $('activeSubunitBn').textContent = subunit.title_bn;
   }
 
+  // ==================== SOURCE TEXT MODAL (মূল পাঠ্যবই) ====================
+  function ensureSourceModal() {
+    let modal = $('sourceTextModal');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'sourceTextModal';
+    modal.className = 'fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/65 backdrop-blur-sm p-3 sm:p-5';
+    modal.innerHTML = `
+      <div class="w-full max-w-3xl max-h-[88vh] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-[11px] font-bold uppercase text-saffron-600 dark:text-amber-400">📖 মূল পাঠ্যবই (Primary Sanskrit Text)</div>
+            <h3 id="sourceModalTitle" class="font-bold text-sm sm:text-base sanskrit-text truncate"></h3>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="btnRegenSourceText" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">🔄 নতুন করে আনুন</button>
+            <button id="btnCloseSourceModal" type="button" class="px-2.5 py-1.5 rounded-lg text-sm font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>
+          </div>
+        </div>
+        <div id="sourceModalBody" class="p-5 overflow-y-auto custom-scroll space-y-4 text-sm"></div>
+      </div>`;
+    document.body.appendChild(modal);
+
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeSourceTextModal();
+    });
+    $('btnCloseSourceModal')?.addEventListener('click', closeSourceTextModal);
+    $('btnRegenSourceText')?.addEventListener('click', () => {
+      const currentMicro = modal.dataset.currentMicro || '';
+      openSourceTextModal(currentMicro, true);
+    });
+    return modal;
+  }
+
+  function closeSourceTextModal() {
+    const modal = $('sourceTextModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+
+  function renderSourceTextContent(data, topicLabel) {
+    const body = $('sourceModalBody');
+    if (!body) return;
+    const passages = Array.isArray(data?.passages) ? data.passages : [];
+    const passagesHtml = passages.map((p, idx) => `
+      <div class="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-900/60 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="font-bold text-saffron-700 dark:text-amber-300">অংশ #${idx + 1}</span>
+          <span class="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 font-semibold">${escapeHtml(p.reference || topicLabel)}</span>
+        </div>
+        <p class="sanskrit-text text-base font-semibold text-slate-900 dark:text-amber-100 whitespace-pre-line">${escapeHtml(p.sanskrit_text || '')}</p>
+        ${p.padaccheda ? `<p class="text-xs text-slate-600 dark:text-slate-300"><strong class="text-slate-800 dark:text-slate-100">পদচ্ছেদ:</strong> <span class="sanskrit-text">${escapeHtml(p.padaccheda)}</span></p>` : ''}
+        ${p.meaning_bn ? `<p class="text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-200"><strong class="text-emerald-700 dark:text-emerald-300">বঙ্গানুবাদ:</strong> ${escapeHtml(p.meaning_bn)}</p>` : ''}
+      </div>`).join('');
+
+    body.innerHTML = `
+      <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
+        <strong>গ্রন্থ/সূত্র:</strong> ${escapeHtml(data?.source_book || topicLabel)}
+        ${data?.overview_bn ? `<p class="mt-1.5 leading-relaxed">${escapeHtml(data.overview_bn)}</p>` : ''}
+      </div>
+      <div class="space-y-3">${passagesHtml || '<p class="text-xs text-slate-500">মূল পাঠ্য পাওয়া যায়নি।</p>'}</div>`;
+  }
+
+  async function openSourceTextModal(microTopic = '', forceRefresh = false) {
+    const { unit, subunit } = getActiveUnitAndSubunit();
+    if (!unit || !subunit) return;
+    const topicLabel = microTopic || subunit.title_sa;
+    const modal = ensureSourceModal();
+    modal.dataset.currentMicro = microTopic;
+    if ($('sourceModalTitle')) $('sourceModalTitle').textContent = topicLabel;
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+
+    const cacheKey = getSourceCacheKey(subunit.id, microTopic);
+    if (!forceRefresh && state.sourceTextCache[cacheKey]) {
+      renderSourceTextContent(state.sourceTextCache[cacheKey], topicLabel);
+      return;
+    }
+
+    if ($('sourceModalBody')) {
+      $('sourceModalBody').innerHTML = `
+        <div class="space-y-3">
+          <div class="h-5 w-1/2 rounded skeleton"></div>
+          <div class="h-28 w-full rounded-xl skeleton"></div>
+          <div class="h-28 w-full rounded-xl skeleton"></div>
+        </div>`;
+    }
+
+    const prompt = `
+You are an authentic Sanskrit scholar for NTA UGC NET-JRF (Code 25).
+Provide the primary Sanskrit source text (मूल पाठ्य) for:
+Unit ${unit.number}: ${unit.title_sa}
+Sub-unit: ${subunit.title_sa} (${subunit.title_bn})
+Micro-topic: ${topicLabel}
+
+Return ONLY a valid JSON object:
+{
+  "source_book": "Exact name of primary text / Samhita / Sutra / Karika / Inscription",
+  "overview_bn": "Short 2-3 line context in Bengali",
+  "passages": [
+    {
+      "reference": "Chapter/Verse/Sutra number",
+      "sanskrit_text": "Authentic Devanagari Sanskrit text",
+      "padaccheda": "Word split in Devanagari",
+      "meaning_bn": "Accurate Bengali translation"
+    }
+  ]
+}`;
+
+    try {
+      const data = await callGeminiAPI(prompt, true);
+      state.sourceTextCache[cacheKey] = data;
+      saveState();
+      renderSourceTextContent(data, topicLabel);
+    } catch (err) {
+      if ($('sourceModalBody')) {
+        $('sourceModalBody').innerHTML = `<div class="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">${escapeHtml(err.message)}</div>`;
+      }
+    }
+  }
+
   // ==================== DEEP STUDY ====================
   function renderStudySkeleton() {
     $('studyNotesContainer').innerHTML = `
@@ -475,20 +595,26 @@
         renderStudyNotes();
       });
     });
+
+    container.querySelectorAll('.btn-open-source-text').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetMicro = btn.getAttribute('data-micro') || '';
+        if (targetMicro) {
+          state.activeMicroTopic = targetMicro;
+          saveState();
+          updateTopicHeader();
+        }
+        openSourceTextModal(targetMicro || getActiveUnitAndSubunit().microTopic, false);
+      });
+    });
   }
 
   function renderStudyNotes() {
     const { subunit, microTopic } = getActiveUnitAndSubunit();
-    const container = $('studyNotesContainer');
-    if (!container) return;
-
-    if (!subunit) {
-      container.innerHTML = `<div class="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-500">সিলেবাস লোড হচ্ছে অথবা কোনো উপবিভাগ নির্বাচিত নেই।</div>`;
-      return;
-    }
-
+    if (!subunit) return;
     const cacheKey = getNoteCacheKey(subunit.id, microTopic);
     const note = state.notesCache[cacheKey] || state.notesCache[subunit.id] || (!microTopic ? syllabusData?.starter_notes?.[subunit.id] : null);
+    const container = $('studyNotesContainer');
     const topics = syllabusData?.micro_topics?.[subunit.id] || [];
     const steps = syllabusData?.study_plan_template?.steps_per_micro_topic || [];
 
@@ -496,7 +622,10 @@
       <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-bold text-slate-700 dark:text-slate-200">🧩 উপবিষয়সমূহ (আলাদা অধ্যয়ন):</span>
-          <span class="text-[11px] text-slate-500">${topics.length}টি সূক্ষ্ম বিষয়</span>
+          <div class="flex items-center gap-2">
+            <button type="button" data-micro="${escapeHtml(microTopic)}" class="btn-open-source-text px-3 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">📖 মূল পাঠ্যবই পড়ুন</button>
+            <span class="text-[11px] text-slate-500">${topics.length}টি সূক্ষ্ম বিষয়</span>
+          </div>
         </div>
         <div class="flex flex-wrap gap-1.5">
           ${topics.map((t) => {
@@ -532,7 +661,10 @@
         <div class="p-8 rounded-2xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-3">
           <div class="text-3xl">📜</div>
           <h4 class="font-bold text-base">${escapeHtml(microTopic || subunit.title_bn)} — এর গভীর নোটস এখনো তৈরি হয়নি</h4>
-          <button id="btnInlineGenNote" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-saffron-500 hover:bg-saffron-600 text-white shadow">✨ AI দিয়ে এই উপবিষয়ের নোটস তৈরি করুন</button>
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <button id="btnInlineGenNote" type="button" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-saffron-500 hover:bg-saffron-600 text-white shadow">✨ AI দিয়ে এই উপবিষয়ের নোটস তৈরি করুন</button>
+            <button type="button" data-micro="${escapeHtml(microTopic)}" class="btn-open-source-text px-5 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow">📖 মূল পাঠ্যবই পড়ুন</button>
+          </div>
         </div>`;
       bindMicroStudyEvents(container, cacheKey);
       $('btnInlineGenNote')?.addEventListener('click', () => generateDeepNotes(false));
@@ -626,53 +758,36 @@ Return ONLY a valid JSON object:
   }
 
   // ==================== MCQ ENGINE ====================
-  function normalizeMcqItem(item, { unit, subunit, microTopic, difficulty, fallbackIndex = 0 }) {
-    const rawOptions = item?.options && typeof item.options === 'object' ? item.options : {};
+  function normalizeMcqItem(item, { unit, subunit, microTopic, difficulty, idx, ts }) {
+    const rawOpts = item?.options && typeof item.options === 'object' ? item.options : {};
     const options = {
-      A: String(rawOptions.A || rawOptions.a || '').trim(),
-      B: String(rawOptions.B || rawOptions.b || '').trim(),
-      C: String(rawOptions.C || rawOptions.c || '').trim(),
-      D: String(rawOptions.D || rawOptions.d || '').trim()
+      A: String(rawOpts.A || item?.option_a || 'विकल्पः क').trim(),
+      B: String(rawOpts.B || item?.option_b || 'विकल्पः ख').trim(),
+      C: String(rawOpts.C || item?.option_c || 'विकल्पः ग').trim(),
+      D: String(rawOpts.D || item?.option_d || 'विकल्पः घ').trim()
     };
-
-    const listOrStatements = Array.isArray(item?.list_or_statements)
-      ? item.list_or_statements.map((x) => String(x || '').trim()).filter(Boolean)
-      : [];
-
-    const topicContext = microTopic || subunit?.title_sa || unit?.title_sa || 'संस्कृत-नेट (Code 25)';
-    let questionText = String(item?.question_sanskrit || item?.question || '').trim();
-
-    // যদি প্রশ্ন ফাঁকা থাকে বা শুধু বিকল্পের মতো অসম্পূর্ণ থাকে, তবে প্রাসঙ্গিক শিরোনাম জুড়ে দিন
-    if (!questionText || questionText.length < 8) {
-      questionText = `${topicContext} — एतत् सम्बन्धि समुचितं विकल्पं चिनुत (प्रश्नः #${fallbackIndex + 1})।`;
-    }
-
-    // যদি কোনো বিকল্প একদম খালি থাকে, তবে অর্থহীন ফাঁকা বক্স এড়াতে স্পষ্ট লেবেল দিন
-    ['A', 'B', 'C', 'D'].forEach((k) => {
-      if (!options[k]) {
-        options[k] = `${topicContext} सम्बद्धः विकल्पः ${k}`;
-      }
-    });
-
-    const rawCorrect = String(item?.correct_option || 'A').trim().toUpperCase().charAt(0);
-    const correctOption = ['A', 'B', 'C', 'D'].includes(rawCorrect) ? rawCorrect : 'A';
-
-    const explanation = String(
-      item?.explanation_bengali ||
-      item?.explanation ||
-      `${topicContext} বিষয়ের সঠিক উত্তর হলো (${correctOption})।`
-    ).trim();
+    const topicLabel = microTopic || subunit?.title_sa || 'संस्कृत-नेट';
+    const questionText = String(item?.question_sanskrit || item?.question || '').trim()
+      || `${topicLabel} — सम्बद्धं समीचीनं कथनं/विकल्पं चिनुत।`;
+    const correct = ['A', 'B', 'C', 'D'].includes(String(item?.correct_option || '').trim().toUpperCase().charAt(0))
+      ? String(item.correct_option).trim().toUpperCase().charAt(0)
+      : 'A';
 
     return {
-      type: String(item?.type || 'NTA JRF MCQ').trim(),
-      difficulty: String(item?.difficulty || difficulty || 'JRF').trim(),
+      id: `ai_${ts}_${idx}`,
+      unit_id: unit ? unit.id : 'mixed',
+      subunit_id: subunit ? subunit.id : 'mixed',
+      micro_topic: microTopic || '',
+      type: item?.type || 'NTA JRF MCQ',
+      difficulty: item?.difficulty || difficulty,
       question_sanskrit: questionText,
-      list_or_statements: listOrStatements,
+      list_or_statements: Array.isArray(item?.list_or_statements) ? item.list_or_statements : [],
       options,
-      correct_option: correctOption,
-      source_reference: String(item?.source_reference || 'प्रामाणिक ग्रन्थ').trim(),
-      explanation_bengali: explanation,
-      concept_tag: String(item?.concept_tag || `concept_${Date.now()}_${fallbackIndex}`).trim()
+      correct_option: correct,
+      source_reference: item?.source_reference || 'प्रामाणिक ग्रन्थ',
+      explanation_bengali: item?.explanation_bengali || 'বিস্তৃত ব্যাখ্যা মূল গ্রন্থ অনুযায়ী নির্ধারিত।',
+      concept_tag: item?.concept_tag || `concept_${ts}_${idx}`,
+      userSelected: null
     };
   }
 
@@ -683,16 +798,10 @@ Return ONLY a valid JSON object:
 
     const prompt = `
 You are an NTA UGC NET-JRF Sanskrit (Code 25) Chief Paper Setter.
-Generate ${count} brand-new, challenging, COMPLETE MCQs strictly from: ${scopeText}
+Generate ${count} brand-new, challenging MCQs strictly from: ${scopeText}
 Difficulty: ${difficulty} | Pattern: ${pattern}
 Avoid repeating: [${avoidList}]
-
-CRITICAL QUALITY RULES:
-1. Every question MUST have a clear, complete "question_sanskrit" stating what is being asked (never leave it blank or put only options).
-2. For Match List, Assertion-Reason, Statement I & II, Multi-Statement, or Chronological questions, put the items/statements in "list_or_statements".
-3. All four options (A, B, C, D) must be full, distinct, meaningful answers.
-4. "explanation_bengali" must clearly explain why the correct option is right and why others are wrong.
-
+Every question MUST have a clear, complete question_sanskrit (never empty), relevant list_or_statements when needed, and 4 meaningful options A, B, C, D.
 Return ONLY a valid JSON array of ${count} objects with keys:
 type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), correct_option, source_reference, explanation_bengali, concept_tag.
 `;
@@ -701,19 +810,12 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
 
     const ts = Date.now();
     return arr.map((item, idx) => {
-      const clean = normalizeMcqItem(item, { unit, subunit, microTopic, difficulty, fallbackIndex: idx });
-      if (!state.recentConcepts.includes(clean.concept_tag)) {
-        state.recentConcepts.push(clean.concept_tag);
+      const normalized = normalizeMcqItem(item, { unit, subunit, microTopic, difficulty, idx, ts });
+      if (!state.recentConcepts.includes(normalized.concept_tag)) {
+        state.recentConcepts.push(normalized.concept_tag);
         if (state.recentConcepts.length > 40) state.recentConcepts.shift();
       }
-      return {
-        id: `ai_${ts}_${idx}`,
-        unit_id: unit ? unit.id : 'mixed',
-        subunit_id: subunit ? subunit.id : 'mixed',
-        micro_topic: microTopic || '',
-        ...clean,
-        userSelected: null
-      };
+      return normalized;
     });
   }
 
@@ -803,7 +905,7 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
         }
         optBtn.className = `text-left p-3 rounded-xl border text-xs sm:text-sm sanskrit-text flex items-start gap-2 transition ${style}`;
         optBtn.disabled = answered;
-        optBtn.innerHTML = `<span class="font-bold shrink-0">(${key})</span><span>${escapeHtml(q.options[key] || '')}</span>`;
+        optBtn.innerHTML = `<span class="font-bold shrink-0">(${key})</span><span>${escapeHtml(q.options?.[key] || '')}</span>`;
         optBtn.addEventListener('click', () => {
           q.userSelected = key;
           recordAnswerStat(q, key === q.correct_option);
@@ -885,7 +987,7 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     const scope = $('cbtScope')?.value || 'current_unit';
     const count = parseInt($('cbtLength')?.value, 10) || 10;
     const negative = Boolean($('cbtNegativeMarking')?.checked);
-    const { unit, microTopic } = getActiveUnitAndSubunit();
+    const { unit, subunit, microTopic } = getActiveUnitAndSubunit();
     const btn = $('btnStartCbt');
     if (btn) {
       btn.disabled = true;
@@ -897,7 +999,15 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
       const customFocus = scope === 'full_syllabus'
         ? 'Full NTA UGC NET Sanskrit Code 25 Syllabus across Units 1-10'
         : `Unit ${unit.number}: ${unit.title_sa}${microTopic ? ` (${microTopic})` : ''}`;
-      examQuestions = await fetchFreshMcqs({ unit: scope === 'full_syllabus' ? null : unit, subunit: null, count, difficulty: 'JRF', pattern: 'MIXED', customFocus });
+      examQuestions = await fetchFreshMcqs({
+        unit: scope === 'full_syllabus' ? null : unit,
+        subunit: scope === 'full_syllabus' ? null : subunit,
+        microTopic: scope === 'full_syllabus' ? '' : microTopic,
+        count,
+        difficulty: 'JRF',
+        pattern: 'MIXED',
+        customFocus
+      });
     } catch {
       examQuestions = buildOfflineCbtPool(scope, unit, count);
       showToast('অফলাইন প্রশ্নপত্র দিয়ে মক টেস্ট চালু হয়েছে।', 4000);
@@ -910,14 +1020,8 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     if (!examQuestions.length) return;
 
     cbt = {
-      active: true,
-      questions: examQuestions,
-      currentIndex: 0,
-      answers: {},
-      status: {},
-      negativeMarking: negative,
-      secondsLeft: Math.max(examQuestions.length * 120, 300),
-      timerId: null
+      active: true, questions: examQuestions, currentIndex: 0, answers: {}, status: {},
+      negativeMarking: negative, secondsLeft: Math.max(examQuestions.length * 120, 300), timerId: null
     };
     examQuestions.forEach((_, i) => { cbt.status[i] = i === 0 ? 'not_answered' : 'not_visited'; });
     $('cbtSetupPanel')?.classList.add('hidden');
@@ -939,10 +1043,7 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     cbt.timerId = setInterval(() => {
       cbt.secondsLeft -= 1;
       updateClock();
-      if (cbt.secondsLeft <= 0) {
-        clearInterval(cbt.timerId);
-        submitCbtExam();
-      }
+      if (cbt.secondsLeft <= 0) { clearInterval(cbt.timerId); submitCbtExam(); }
     }, 1000);
   }
 
@@ -959,14 +1060,16 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     const optsHtml = ['A', 'B', 'C', 'D'].map((key) => `
       <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer sanskrit-text text-sm ${selected === key ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 font-semibold' : 'border-slate-200 dark:border-slate-700'}">
         <input type="radio" name="cbt_opt" value="${key}" ${selected === key ? 'checked' : ''} class="mt-1 accent-indigo-600" />
-        <span><strong>(${key})</strong> ${escapeHtml(q.options[key] || '')}</span>
+        <span><strong>(${key})</strong> ${escapeHtml(q.options?.[key] || '')}</span>
       </label>`).join('');
-    $('cbtQuestionBody').innerHTML = `
-      <div class="flex items-center justify-between text-xs"><span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold sanskrit-text">${escapeHtml(q.type)}</span><span class="text-slate-400 font-semibold">Marks: +2</span></div>
-      <h4 class="sanskrit-text font-semibold text-base">${escapeHtml(q.question_sanskrit)}</h4>${stHtml}<div class="space-y-2.5">${optsHtml}</div>`;
-    $('cbtQuestionBody').querySelectorAll('input[name="cbt_opt"]').forEach((r) => {
-      r.addEventListener('change', (e) => { cbt.answers[i] = e.target.value; renderCbtQuestion(); });
-    });
+    if ($('cbtQuestionBody')) {
+      $('cbtQuestionBody').innerHTML = `
+        <div class="flex items-center justify-between text-xs"><span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold sanskrit-text">${escapeHtml(q.type)}</span><span class="text-slate-400 font-semibold">Marks: +2</span></div>
+        <h4 class="sanskrit-text font-semibold text-base">${escapeHtml(q.question_sanskrit)}</h4>${stHtml}<div class="space-y-2.5">${optsHtml}</div>`;
+      $('cbtQuestionBody').querySelectorAll('input[name="cbt_opt"]').forEach((r) => {
+        r.addEventListener('change', (e) => { cbt.answers[i] = e.target.value; renderCbtQuestion(); });
+      });
+    }
   }
 
   function renderCbtPalette() {
@@ -980,7 +1083,6 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
       else if (st === 'not_answered') cls = 'bg-rose-500 text-white';
       else if (st === 'marked' || st === 'answered_marked') cls = 'bg-purple-600 text-white';
       const b = document.createElement('button');
-      b.type = 'button';
       b.className = `h-9 rounded-lg text-xs font-bold ${cls}`;
       b.textContent = idx + 1;
       b.addEventListener('click', () => { cbt.currentIndex = idx; renderCbtQuestion(); renderCbtPalette(); });
@@ -995,8 +1097,7 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     const panel = $('cbtResultPanel');
     if (!panel) return;
     panel.classList.remove('hidden');
-    let correct = 0;
-    let wrong = 0;
+    let correct = 0, wrong = 0;
     cbt.questions.forEach((q, idx) => {
       const ans = cbt.answers[idx];
       if (!ans) return;
@@ -1008,12 +1109,9 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
       <div class="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-3">
         <h3 class="text-xl font-bold">📊 মক টেস্ট ফলাফল: ${score} / ${cbt.questions.length * 2}</h3>
         <p class="text-xs text-slate-500">সঠিক: ${correct} | ভুল: ${wrong}</p>
-        <button id="btnNewCbt" type="button" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 text-white">নতুন মক টেস্ট দিন</button>
+        <button id="btnNewCbt" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 text-white">নতুন মক টেস্ট দিন</button>
       </div>`;
-    $('btnNewCbt')?.addEventListener('click', () => {
-      panel.classList.add('hidden');
-      $('cbtSetupPanel')?.classList.remove('hidden');
-    });
+    $('btnNewCbt')?.addEventListener('click', () => { panel.classList.add('hidden'); $('cbtSetupPanel')?.classList.remove('hidden'); });
   }
 
   function renderAnalytics() {
@@ -1026,15 +1124,12 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
         <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-2xl font-bold text-amber-500">${state.bookmarks.length}</div><div class="text-xs text-slate-500">বুকমার্ককৃত প্রশ্ন</div></div>`;
     }
     const bars = $('unitMasteryBars');
-    if (!bars || !syllabusData) return;
+    if (!bars) return;
     bars.innerHTML = '';
+    if (!syllabusData) return;
     syllabusData.units.forEach((unit) => {
-      let att = 0;
-      let cor = 0;
-      unit.subunits.forEach((s) => {
-        const st = state.stats.subunitStats[s.id];
-        if (st) { att += st.attempted; cor += st.correct; }
-      });
+      let att = 0, cor = 0;
+      unit.subunits.forEach((s) => { const st = state.stats.subunitStats[s.id]; if (st) { att += st.attempted; cor += st.correct; } });
       const pct = att > 0 ? Math.round((cor / att) * 100) : 0;
       bars.innerHTML += `<div class="space-y-1"><div class="flex justify-between text-xs"><span class="font-semibold">Unit ${unit.number}: ${escapeHtml(unit.title_bn)}</span><span class="text-slate-500">${att > 0 ? `${pct}% (${cor}/${att})` : 'অভ্যাস হয়নি'}</span></div><div class="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div class="h-full rounded-full bg-emerald-500" style="width:${att > 0 ? Math.max(pct, 6) : 0}%"></div></div></div>`;
     });
@@ -1046,11 +1141,7 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     const orig = document.title;
     document.title = title;
     printArea.innerHTML = html;
-    const cleanup = () => {
-      document.title = orig;
-      printArea.innerHTML = '';
-      window.removeEventListener('afterprint', cleanup);
-    };
+    const cleanup = () => { document.title = orig; printArea.innerHTML = ''; window.removeEventListener('afterprint', cleanup); };
     window.addEventListener('afterprint', cleanup);
     setTimeout(() => window.print(), 120);
   }
@@ -1092,18 +1183,16 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
   }
 
   async function loadSyllabusWithFallback() {
-    const candidates = ['./syllabus.json', './syllabus (1).json', '/syllabus.json'];
-    for (const url of candidates) {
+    const paths = ['./syllabus.json', './syllabus (1).json', '/syllabus.json'];
+    for (const p of paths) {
       try {
-        const res = await fetch(url, { cache: 'no-store' });
-        if (!res.ok) continue;
-        const json = await res.json();
-        if (json && Array.isArray(json.units)) return json;
+        const res = await fetch(p);
+        if (res.ok) return await res.json();
       } catch {
-        // Try next candidate
+        // Try next path
       }
     }
-    return null;
+    throw new Error('syllabus.json load failed');
   }
 
   async function init() {
@@ -1114,16 +1203,15 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     updateHeaderBadges();
     checkServiceHealth();
 
-    syllabusData = await loadSyllabusWithFallback();
-    if (syllabusData) {
-      $('corsWarning')?.classList.add('hidden');
+    try {
+      syllabusData = await loadSyllabusWithFallback();
       if (state.generatedMcqs.length === 0 && Array.isArray(syllabusData.starter_mcqs)) {
         state.generatedMcqs = syllabusData.starter_mcqs.map((q) => ({ ...q, userSelected: null }));
       }
       renderSyllabusTree();
       updateTopicHeader();
       switchTab(state.activeTab || 'study');
-    } else {
+    } catch {
       $('corsWarning')?.classList.remove('hidden');
       switchTab(state.activeTab || 'study');
     }
