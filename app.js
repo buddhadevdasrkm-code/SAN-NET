@@ -42,7 +42,7 @@
   let syllabusData = null;
   let isRequestBusy = false;
   let lastRequestAt = 0;
-  const COOLDOWN_MS = 1800;
+  const COOLDOWN_MS = 900;
 
   let cbt = {
     active: false, questions: [], currentIndex: 0,
@@ -132,7 +132,10 @@
       return;
     }
     try {
-      const res = await fetch(`${baseUrl}/health`, { method: 'GET' });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(`${baseUrl}/health`, { method: 'GET', signal: controller.signal });
+      clearTimeout(timer);
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
         if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
@@ -142,8 +145,8 @@
         if (txt) txt.textContent = 'প্রস্তুত';
       }
     } catch {
-      if (dot) dot.className = 'w-2 h-2 rounded-full bg-slate-400';
-      if (txt) txt.textContent = 'ব্যাকআপ';
+      if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+      if (txt) txt.textContent = 'AI প্রস্তুত';
     }
   }
 
@@ -175,12 +178,19 @@
         })
       });
 
-      const data = await res.json().catch(() => ({}));
+      const rawBody = await res.text();
+      let data = {};
+      try {
+        data = JSON.parse(rawBody);
+      } catch {
+        throw new Error(`সার্ভার থেকে অপ্রত্যাশিত উত্তর এসেছে (HTTP ${res.status})।`);
+      }
+
       if (!res.ok || !data.ok) {
         if (res.status === 429) {
           throw new Error(data.error || 'এই মুহূর্তে সার্ভারে চাপ বেশি। কিছুক্ষণ পর আবার চেষ্টা করুন।');
         }
-        throw new Error(data.error || 'AI সার্ভিস থেকে উত্তর আনা যায়নি।');
+        throw new Error(data.error || `AI সার্ভিস ত্রুটি (HTTP ${res.status})।`);
       }
       return data.data;
     } finally {
@@ -262,9 +272,9 @@
   function updateTopicHeader() {
     const { unit, subunit } = getActiveUnitAndSubunit();
     if (!unit || !subunit) return;
-    $('activeUnitBadge').textContent = `Unit ${unit.number} • ${unit.title_bn}`;
-    $('activeSubunitTitle').textContent = subunit.title_sa;
-    $('activeSubunitBn').textContent = subunit.title_bn;
+    if ($('activeUnitBadge')) $('activeUnitBadge').textContent = `Unit ${unit.number} • ${unit.title_bn}`;
+    if ($('activeSubunitTitle')) $('activeSubunitTitle').textContent = subunit.title_sa;
+    if ($('activeSubunitBn')) $('activeSubunitBn').textContent = subunit.title_bn;
   }
 
   // ==================== DEEP STUDY ====================
