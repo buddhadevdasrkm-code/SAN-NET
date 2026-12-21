@@ -65,6 +65,22 @@
     box._timer = setTimeout(() => box.classList.add('hidden'), duration);
   }
 
+  function showPrefsModal(open) {
+    const modal = $('prefsModal');
+    if (!modal) return;
+    modal.classList.toggle('hidden', !open);
+    modal.classList.toggle('flex', Boolean(open));
+  }
+
+  function toggleMobileSidebar() {
+    const sidebar = $('sidebar');
+    const overlay = $('sidebarOverlay');
+    if (!sidebar || !overlay) return;
+    const isClosed = sidebar.classList.contains('-translate-x-full');
+    sidebar.classList.toggle('-translate-x-full', !isClosed);
+    overlay.classList.toggle('hidden', !isClosed);
+  }
+
   function isDoubleClickConfirmed(buttonEl, warningMsg) {
     if (!buttonEl) return true;
     const now = Date.now();
@@ -148,6 +164,118 @@
       if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
       if (txt) txt.textContent = 'AI প্রস্তুত';
     }
+  }
+
+  function bindGlobalDelegation() {
+    if (document.body.dataset.sannetDelegated === '1') return;
+    document.body.dataset.sannetDelegated = '1';
+
+    document.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target.closest('button, [data-tab]') : null;
+      if (!target) return;
+
+      const tab = target.getAttribute('data-tab');
+      if (tab && target.classList.contains('nav-tab')) {
+        event.preventDefault();
+        switchTab(tab);
+        return;
+      }
+
+      switch (target.id) {
+        case 'btnToggleSidebar':
+          event.preventDefault();
+          toggleMobileSidebar();
+          break;
+        case 'btnThemeToggle':
+          event.preventDefault();
+          state.theme = state.theme === 'dark' ? 'light' : 'dark';
+          applyTheme();
+          saveState();
+          break;
+        case 'btnLangToggle':
+          event.preventDefault();
+          state.lang = state.lang === 'bn' ? 'sa' : 'bn';
+          applyLanguage();
+          saveState();
+          break;
+        case 'btnOpenPrefs':
+          event.preventDefault();
+          showPrefsModal(true);
+          break;
+        case 'btnClosePrefs':
+        case 'btnClosePrefsDone':
+          event.preventDefault();
+          showPrefsModal(false);
+          break;
+        case 'btnResetProgress':
+          event.preventDefault();
+          if (!isDoubleClickConfirmed(target, 'সব প্রগতি মুছতে ৪ সেকেন্ডের মধ্যে আবার ক্লিক করুন।')) return;
+          localStorage.removeItem(STORAGE_KEY);
+          location.reload();
+          break;
+        case 'btnPrintNotes':
+          event.preventDefault();
+          printDeepStudyNotes();
+          break;
+        case 'btnRegenerateNotes':
+          event.preventDefault();
+          generateDeepNotes(true);
+          break;
+        case 'btnPrintBookmarks':
+          event.preventDefault();
+          printBookmarkedMcqs();
+          break;
+        case 'btnGenerateMcq':
+          event.preventDefault();
+          handleGenerateMcqs();
+          break;
+        case 'btnWeakAreaDrill':
+        case 'btnWeakDrillFromMcq':
+          event.preventDefault();
+          runWeakAreaDrill();
+          break;
+        case 'btnStartCbt':
+          event.preventDefault();
+          startCbtExam();
+          break;
+        case 'btnSubmitCbt':
+          event.preventDefault();
+          if (!isDoubleClickConfirmed(target, 'পরীক্ষা জমা দিতে আবার ক্লিক করুন।')) return;
+          submitCbtExam();
+          break;
+        case 'btnCbtClear':
+          event.preventDefault();
+          delete cbt.answers[cbt.currentIndex];
+          cbt.status[cbt.currentIndex] = 'not_answered';
+          renderCbtQuestion();
+          renderCbtPalette();
+          break;
+        case 'btnCbtPrev':
+          event.preventDefault();
+          if (cbt.currentIndex > 0) {
+            cbt.currentIndex -= 1;
+            renderCbtQuestion();
+            renderCbtPalette();
+          }
+          break;
+        case 'btnCbtSaveNext':
+          event.preventDefault();
+          cbt.status[cbt.currentIndex] = cbt.answers[cbt.currentIndex] ? 'answered' : 'not_answered';
+          if (cbt.currentIndex < cbt.questions.length - 1) cbt.currentIndex += 1;
+          renderCbtQuestion();
+          renderCbtPalette();
+          break;
+        case 'btnCbtMarkReview':
+          event.preventDefault();
+          cbt.status[cbt.currentIndex] = cbt.answers[cbt.currentIndex] ? 'answered_marked' : 'marked';
+          if (cbt.currentIndex < cbt.questions.length - 1) cbt.currentIndex += 1;
+          renderCbtQuestion();
+          renderCbtPalette();
+          break;
+        default:
+          break;
+      }
+    });
   }
 
   // ==================== PUBLIC AUTOMATIC GEMINI PROXY CALL ====================
@@ -751,6 +879,7 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
       btn.classList.toggle('bg-white', active);
       btn.classList.toggle('dark:bg-slate-900', active);
       btn.classList.toggle('text-saffron-600', active);
+      btn.classList.toggle('dark:text-amber-400', active);
       btn.classList.toggle('shadow-sm', active);
     });
     if (tabName === 'analytics') renderAnalytics();
@@ -759,11 +888,12 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
   }
 
   function closeMobileSidebar() {
-    $('sidebar').classList.add('-translate-x-full');
-    $('sidebarOverlay').classList.add('hidden');
+    $('sidebar')?.classList.add('-translate-x-full');
+    $('sidebarOverlay')?.classList.add('hidden');
   }
 
   async function init() {
+    bindGlobalDelegation();
     loadState();
     applyTheme();
     applyLanguage();
@@ -781,51 +911,26 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
       updateTopicHeader();
       switchTab(state.activeTab || 'study');
     } catch {
-      $('corsWarning').classList.remove('hidden');
+      $('corsWarning')?.classList.remove('hidden');
+      switchTab(state.activeTab || 'study');
     }
 
-    document.querySelectorAll('.nav-tab').forEach((b) => b.addEventListener('click', () => switchTab(b.getAttribute('data-tab'))));
-    $('btnPrintNotes')?.addEventListener('click', printDeepStudyNotes);
-    $('btnPrintBookmarks')?.addEventListener('click', printBookmarkedMcqs);
-    $('syllabusSearch').addEventListener('input', (e) => renderSyllabusTree(e.target.value));
-    $('btnToggleSidebar').addEventListener('click', () => { $('sidebar').classList.toggle('-translate-x-full'); $('sidebarOverlay').classList.toggle('hidden'); });
-    $('sidebarOverlay').addEventListener('click', closeMobileSidebar);
-    $('btnThemeToggle').addEventListener('click', () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; applyTheme(); saveState(); });
-    $('btnLangToggle').addEventListener('click', () => { state.lang = state.lang === 'bn' ? 'sa' : 'bn'; applyLanguage(); saveState(); });
-
-    $('btnOpenPrefs').addEventListener('click', () => { $('prefsModal').classList.remove('hidden'); $('prefsModal').classList.add('flex'); });
-    $('btnClosePrefs').addEventListener('click', () => { $('prefsModal').classList.add('hidden'); $('prefsModal').classList.remove('flex'); });
-    $('btnClosePrefsDone').addEventListener('click', () => { $('prefsModal').classList.add('hidden'); $('prefsModal').classList.remove('flex'); });
-
-    $('btnResetProgress').addEventListener('click', (e) => {
-      if (!isDoubleClickConfirmed(e.currentTarget, 'সব প্রগতি মুছতে ৪ সেকেন্ডের মধ্যে আবার ক্লিক করুন।')) return;
-      localStorage.removeItem(STORAGE_KEY);
-      location.reload();
-    });
-
-    $('btnQuickNotes')?.addEventListener('click', () => { switchTab('study'); generateDeepNotes(false); });
-    $('btnRegenerateNotes')?.addEventListener('click', () => generateDeepNotes(true));
-    $('btnQuickMcq')?.addEventListener('click', () => { switchTab('mcq'); handleGenerateMcqs(); });
-    $('btnGenerateMcq')?.addEventListener('click', handleGenerateMcqs);
+    $('syllabusSearch')?.addEventListener('input', (e) => renderSyllabusTree(e.target.value));
+    $('sidebarOverlay')?.addEventListener('click', closeMobileSidebar);
     $('chkBookmarkedOnly')?.addEventListener('change', renderMcqFeed);
-    $('btnWeakAreaDrill')?.addEventListener('click', runWeakAreaDrill);
-    $('btnWeakDrillFromMcq')?.addEventListener('click', runWeakAreaDrill);
-
-    $('btnStartCbt')?.addEventListener('click', startCbtExam);
-    $('btnSubmitCbt')?.addEventListener('click', (e) => {
-      if (!isDoubleClickConfirmed(e.currentTarget, 'পরীক্ষা জমা দিতে আবার ক্লিক করুন।')) return;
-      submitCbtExam();
-    });
-    $('btnCbtClear')?.addEventListener('click', () => { delete cbt.answers[cbt.currentIndex]; cbt.status[cbt.currentIndex] = 'not_answered'; renderCbtQuestion(); renderCbtPalette(); });
-    $('btnCbtPrev')?.addEventListener('click', () => { if (cbt.currentIndex > 0) { cbt.currentIndex -= 1; renderCbtQuestion(); renderCbtPalette(); } });
-    $('btnCbtSaveNext')?.addEventListener('click', () => { cbt.status[cbt.currentIndex] = cbt.answers[cbt.currentIndex] ? 'answered' : 'not_answered'; if (cbt.currentIndex < cbt.questions.length - 1) cbt.currentIndex += 1; renderCbtQuestion(); renderCbtPalette(); });
-    $('btnCbtMarkReview')?.addEventListener('click', () => { cbt.status[cbt.currentIndex] = cbt.answers[cbt.currentIndex] ? 'answered_marked' : 'marked'; if (cbt.currentIndex < cbt.questions.length - 1) cbt.currentIndex += 1; renderCbtQuestion(); renderCbtPalette(); });
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      init().catch((err) => {
+        console.error('Init failed:', err);
+        showToast('অ্যাপ চালু করতে সমস্যা হয়েছে। পেজ রিফ্রেশ করুন।', 5000);
+      });
+    });
+  } else {
     init().catch((err) => {
       console.error('Init failed:', err);
       showToast('অ্যাপ চালু করতে সমস্যা হয়েছে। পেজ রিফ্রেশ করুন।', 5000);
     });
-  });
+  }
 })();
