@@ -958,33 +958,34 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     triggerCleanPrint(`Sanskrit_NET_Unit${unit.number}_Notes`, `<h1 class="sanskrit-text">${escapeHtml(note.title)}</h1><p>${escapeHtml(note.context)}</p>`);
   }
 
-  function printBookmarkedMcqs() {
-    const bmSet = new Set(state.bookmarks);
-    const list = state.generatedMcqs.filter((q) => bmSet.has(q.id));
-    if (!list.length) return showToast('কোনো প্রশ্ন বুকমার্ক করা নেই।');
-    triggerCleanPrint('Bookmarked_MCQs', list.map((q, i) => `<div style="margin-bottom:10px;"><strong>Q${i + 1}.</strong> <span class="sanskrit-text">${escapeHtml(q.question_sanskrit)}</span></div>`).join(''));
-  }
+  async function loadSyllabusWithFallback() {
+    const candidates = ['syllabus.json', './syllabus.json', 'syllabus (1).json', '/syllabus.json'];
+    let lastError = null;
 
-  function switchTab(tabName) {
-    state.activeTab = tabName;
-    document.querySelectorAll('.tab-panel').forEach((sec) => sec.classList.add('hidden'));
-    $(`tab-${tabName}`)?.classList.remove('hidden');
-    document.querySelectorAll('.nav-tab').forEach((btn) => {
-      const active = btn.getAttribute('data-tab') === tabName;
-      btn.classList.toggle('bg-white', active);
-      btn.classList.toggle('dark:bg-slate-900', active);
-      btn.classList.toggle('text-saffron-600', active);
-      btn.classList.toggle('dark:text-amber-400', active);
-      btn.classList.toggle('shadow-sm', active);
-    });
-    if (tabName === 'analytics') renderAnalytics();
-    if (tabName === 'mcq') renderMcqFeed();
-    if (tabName === 'study') renderStudyNotes();
-  }
+    for (const path of candidates) {
+      try {
+        const res = await fetch(path, { cache: 'no-store' });
+        if (!res.ok) {
+          lastError = new Error(`${path} -> HTTP ${res.status}`);
+          continue;
+        }
+        const data = await res.json();
+        if (!data || !Array.isArray(data.units)) {
+          lastError = new Error(`${path} -> invalid syllabus structure`);
+          continue;
+        }
+        return data;
+      } catch (err) {
+        lastError = err;
+      }
+    }
 
-  function closeMobileSidebar() {
-    $('sidebar')?.classList.add('-translate-x-full');
-    $('sidebarOverlay')?.classList.add('hidden');
+    // Fallback when running without an external syllabus.json response in preview/editor
+    if (typeof window !== 'undefined' && window.__EMBEDDED_SYLLABUS__) {
+      return window.__EMBEDDED_SYLLABUS__;
+    }
+
+    throw lastError || new Error('syllabus.json not found');
   }
 
   async function init() {
@@ -996,17 +997,21 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     checkServiceHealth();
 
     try {
-      const res = await fetch('syllabus.json');
-      if (!res.ok) throw new Error('syllabus.json failed');
-      syllabusData = await res.json();
+      syllabusData = await loadSyllabusWithFallback();
       if (state.generatedMcqs.length === 0 && Array.isArray(syllabusData.starter_mcqs)) {
         state.generatedMcqs = syllabusData.starter_mcqs.map((q) => ({ ...q, userSelected: null }));
       }
+      $('corsWarning')?.classList.add('hidden');
       renderSyllabusTree();
       updateTopicHeader();
       switchTab(state.activeTab || 'study');
-    } catch {
-      $('corsWarning')?.classList.remove('hidden');
+    } catch (err) {
+      console.error('Syllabus load failed:', err);
+      const warn = $('corsWarning');
+      if (warn) {
+        warn.innerHTML = `<strong>সতর্কতা:</strong> <code>syllabus.json</code> লোড হয়নি (${escapeHtml(err.message)})। অনুগ্রহ করে লোকাল সার্ভার (Live Server / HTTP Server) চালু রাখুন এবং নিশ্চিত করুন <code>syllabus.json</code> ফাইলটি HTML ফাইলের পাশেই আছে।`;
+        warn.classList.remove('hidden');
+      }
       switchTab(state.activeTab || 'study');
     }
 
