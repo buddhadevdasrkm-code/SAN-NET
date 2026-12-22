@@ -38,11 +38,16 @@
       html, body { background: #ffffff !important; color: #0f172a !important; margin: 0 !important; padding: 0 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
       body > *:not(#printArea) { display: none !important; }
       #printArea { display: block !important; width: 100% !important; color: #0f172a !important; font-family: 'Noto Sans Bengali', 'Noto Sans Devanagari', sans-serif; }
+      .print-avoid-break { break-inside: avoid; page-break-inside: avoid; }
+      .print-table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 6px; }
+      .print-table th, .print-table td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
+      .print-table th { background-color: #f1f5f9 !important; font-weight: 700; }
     }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col transition-colors duration-200">
 
+  <!-- Top Navbar -->
   <header class="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800">
     <div class="max-w-[1600px] mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5">
@@ -58,6 +63,7 @@
         </div>
       </div>
 
+      <!-- Mode Tabs (Desktop) -->
       <nav class="hidden md:flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl gap-1" id="desktopNav">
         <button data-tab="study" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition">গভীর পাঠ</button>
         <button data-tab="mcq" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition">অফুরন্ত MCQ</button>
@@ -65,6 +71,7 @@
         <button data-tab="analytics" class="nav-tab px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition">অ্যানালিটিক্স</button>
       </nav>
 
+      <!-- Right Controls (No public API Settings!) -->
       <div class="flex items-center gap-1.5 sm:gap-2">
         <span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
           <span id="serviceStatusDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
@@ -81,6 +88,7 @@
       </div>
     </div>
 
+    <!-- Mobile Mode Tabs -->
     <div class="md:hidden flex border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 py-1.5 gap-1 overflow-x-auto">
       <button data-tab="study" class="nav-tab flex-1 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-medium text-center">গভীর পাঠ</button>
       <button data-tab="mcq" class="nav-tab flex-1 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-medium text-center">অফুরন্ত MCQ</button>
@@ -89,6 +97,7 @@
     </div>
   </header>
 
+  <!-- Main Workspace -->
   <div class="flex-1 max-w-[1600px] w-full mx-auto flex relative">
     <div id="sidebarOverlay" class="fixed inset-0 bg-slate-900/50 z-30 hidden lg:hidden"></div>
 
@@ -108,14 +117,7 @@
         <strong>সতর্কতা:</strong> <code>syllabus.json</code> লোড হয়নি। অনুগ্রহ করে লোকাল সার্ভার বা হোস্টিং প্ল্যাটফর্মে চালান।
       </div>
 
-      <div class="mb-4 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-2">
-        <div class="min-w-0">
-          <span id="activeUnitBadge" class="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-saffron-100 dark:bg-saffron-700/30 text-saffron-700 dark:text-amber-300 mb-1">Unit 2 • বৈদিক সাহিত্যের বিশিষ্ট অধ্যয়ন</span>
-          <h2 id="activeSubunitTitle" class="text-sm sm:text-base font-bold sanskrit-text text-slate-900 dark:text-white leading-snug">ऋग्वेदसूक्तानि - भागः २</h2>
-          <p id="activeSubunitBn" class="text-xs text-slate-500 dark:text-slate-400">ঋগ্বেদ সূক্ত (অক্ষ, জ্ঞান, পুরুষ, হিরণ্যগর্ভ, বাক্, নাসদীয়)</p>
-        </div>
-      </div>
-
+      <!-- TAB 1: DEEP STUDY MODE -->
       <section id="tab-study" class="tab-panel space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-bold text-slate-700 dark:text-slate-300" data-i18n="deep_study_title">गहन अध्ययन / গভীর পাঠ ও তুলনামূলক ছক</h3>
@@ -127,6 +129,7 @@
         <div id="studyNotesContainer" class="space-y-4"></div>
       </section>
 
+      <!-- TAB 2: INFINITE TOUGH MCQ ENGINE -->
       <section id="tab-mcq" class="tab-panel hidden space-y-4">
         <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -179,6 +182,7 @@
         <div id="mcqFeedContainer" class="space-y-4"></div>
       </section>
 
+      <!-- TAB 3: NTA CBT MOCK TEST SIMULATOR -->
       <section id="tab-cbt" class="tab-panel hidden space-y-4">
         <div id="cbtSetupPanel" class="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm max-w-2xl mx-auto space-y-4">
           <div class="text-center">
@@ -250,6 +254,7 @@
         <div id="cbtResultPanel" class="hidden space-y-4"></div>
       </section>
 
+      <!-- TAB 4: ANALYTICS -->
       <section id="tab-analytics" class="tab-panel hidden space-y-5">
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3" id="analyticsSummaryCards"></div>
         <div class="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
@@ -266,6 +271,7 @@
     </main>
   </div>
 
+  <!-- Student Preferences Modal (NO API Key / NO Worker URL / NO Model selector) -->
   <div id="prefsModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
     <div class="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4">
       <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
