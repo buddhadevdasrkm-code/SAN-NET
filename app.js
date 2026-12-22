@@ -300,7 +300,6 @@
     });
   }
 
-  // ==================== PUBLIC AUTOMATIC GEMINI PROXY CALL ====================
   async function callGeminiAPI(promptText, expectJson = true) {
     const baseUrl = WORKER_PROXY_URL.replace(/\/+$/, '');
     if (!baseUrl) {
@@ -361,7 +360,6 @@
     return microTopic ? `${subunitId}__${microTopic}` : subunitId;
   }
 
-  // ==================== SYLLABUS TREE ====================
   function renderSyllabusTree(filterText = '') {
     const container = $('syllabusTree');
     if (!syllabusData || !container) return;
@@ -443,7 +441,6 @@
     if ($('activeSubunitBn')) $('activeSubunitBn').textContent = subunit.title_bn;
   }
 
-  // ==================== DEEP STUDY ====================
   function renderStudySkeleton() {
     $('studyNotesContainer').innerHTML = `
       <div class="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
@@ -488,7 +485,7 @@
     }
 
     const cacheKey = getNoteCacheKey(subunit.id, microTopic);
-    const note = state.notesCache[cacheKey] || state.notesCache[subunit.id] || (!microTopic ? syllabusData?.starter_notes?.[subunit.id] : null);
+    const note = state.notesCache[cacheKey] || state.notesCache[subunit.id] || syllabusData?.starter_notes?.[subunit.id] || null;
     const topics = syllabusData?.micro_topics?.[subunit.id] || [];
     const steps = syllabusData?.study_plan_template?.steps_per_micro_topic || [];
 
@@ -590,7 +587,7 @@
     const { unit, subunit, microTopic } = getActiveUnitAndSubunit();
     if (!unit || !subunit) return;
     const cacheKey = getNoteCacheKey(subunit.id, microTopic);
-    if (!forceRefresh && (state.notesCache[cacheKey] || (!microTopic && syllabusData?.starter_notes?.[subunit.id]))) {
+    if (!forceRefresh && (state.notesCache[cacheKey] || syllabusData?.starter_notes?.[subunit.id])) {
       renderStudyNotes();
       showToast('এই উপবিষয়ের নোটস আগে থেকেই সংরক্ষিত আছে।');
       return;
@@ -625,7 +622,6 @@ Return ONLY a valid JSON object:
     }
   }
 
-  // ==================== MCQ ENGINE ====================
   function normalizeMcqItem(item, { unit, subunit, microTopic, difficulty, fallbackIndex = 0 }) {
     const rawOptions = item?.options && typeof item.options === 'object' ? item.options : {};
     const options = {
@@ -642,12 +638,10 @@ Return ONLY a valid JSON object:
     const topicContext = microTopic || subunit?.title_sa || unit?.title_sa || 'संस्कृत-नेट (Code 25)';
     let questionText = String(item?.question_sanskrit || item?.question || '').trim();
 
-    // যদি প্রশ্ন ফাঁকা থাকে বা শুধু বিকল্পের মতো অসম্পূর্ণ থাকে, তবে প্রাসঙ্গিক শিরোনাম জুড়ে দিন
     if (!questionText || questionText.length < 8) {
       questionText = `${topicContext} — एतत् सम्बन्धि समुचितं विकल्पं चिनुत (प्रश्नः #${fallbackIndex + 1})।`;
     }
 
-    // যদি কোনো বিকল্প একদম খালি থাকে, তবে অর্থহীন ফাঁকা বক্স এড়াতে স্পষ্ট লেবেল দিন
     ['A', 'B', 'C', 'D'].forEach((k) => {
       if (!options[k]) {
         options[k] = `${topicContext} सम्बद्धः विकल्पः ${k}`;
@@ -688,7 +682,7 @@ Difficulty: ${difficulty} | Pattern: ${pattern}
 Avoid repeating: [${avoidList}]
 
 CRITICAL QUALITY RULES:
-1. Every question MUST have a clear, complete "question_sanskrit" stating what is being asked (never leave it blank or put only options).
+1. Every question MUST have a clear, complete "question_sanskrit" stating what is being asked.
 2. For Match List, Assertion-Reason, Statement I & II, Multi-Statement, or Chronological questions, put the items/statements in "list_or_statements".
 3. All four options (A, B, C, D) must be full, distinct, meaningful answers.
 4. "explanation_bengali" must clearly explain why the correct option is right and why others are wrong.
@@ -869,7 +863,6 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     await handleGenerateMcqs();
   }
 
-  // ==================== CBT ====================
   function buildOfflineCbtPool(scope, unit, count) {
     const seen = new Set();
     const combined = [...state.generatedMcqs, ...(syllabusData?.starter_mcqs || [])].filter((q) => {
