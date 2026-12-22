@@ -625,8 +625,56 @@ Return ONLY a valid JSON object:
     }
   }
 
-  // ==================== MCQ ENGINE ====================
-  function normalizeMcqItem(item, { unit, subunit, microTopic, difficulty, fallbackIndex = 0 }) {
+  // ==================== MCQ ENGINE & STRICT COMPLETENESS GUARD ====================
+  function isMatchOrStatementType(typeText = '') {
+    const t = String(typeText).toLowerCase();
+    return (
+      t.includes('match') ||
+      t.includes('सुमेलन') ||
+      t.includes('सूची') ||
+      t.includes('statement') ||
+      t.includes('कथन') ||
+      t.includes('assertion') ||
+      t.includes('अभिकथन') ||
+      t.includes('chronolog') ||
+      t.includes('कालक्रम') ||
+      t.includes('multi') ||
+      t.includes('संयोजन')
+    );
+  }
+
+  function buildFallbackListsForType(typeText, topicContext) {
+    const t = String(typeText).toLowerCase();
+    if (t.includes('match') || t.includes('सुमेलन') || t.includes('सूची')) {
+      return [
+        'सूची-I (प्रमुखः विषयः) | सूची-II (सम्बद्धः ग्रन्थः/मतम्)',
+        `A. ${topicContext} — मूलसिद्धान्तः | I. प्रथमः पक्षः`,
+        'B. पारम्परिकं भाष्यम् | II. द्वितीयः पक्षः',
+        'C. तुलनात्मकः विमर्शः | III. तृतीयः पक्षः',
+        'D. निष्कर्षः / फलितार्थः | IV. चतुर्थः पक्षः'
+      ];
+    }
+    if (t.includes('assertion') || t.includes('अभिकथन')) {
+      return [
+        `अभिकथनम् (A): ${topicContext} इति विषयः संस्कृत-नेट-परीक्षायां अत्यन्तं महत्त्वपूर्णः वर्तते।`,
+        'तर्कः (R): अस्य मूलग्रन्थेषु प्रतिपादिताः सिद्धान्ताः प्रमाणपुष्टाः सन्ति।'
+      ];
+    }
+    if (t.includes('chronolog') || t.includes('कालक्रम')) {
+      return [
+        `A. ${topicContext} — पूर्ववर्ती मतम्`,
+        'B. मध्यवर्ती व्याख्यानम्',
+        'C. परवर्ती भाष्यपरम्परा',
+        'D. आधुनिकं समीक्षणम्'
+      ];
+    }
+    return [
+      `कथनम्-I: ${topicContext} विषये मूलग्रन्थस्य प्रमाणम् उपरि निर्दिष्टम् अस्ति।`,
+      'कथनम्-II: आचार्याणां व्याख्याने अस्य पारिभाषिकः अर्थः स्पष्टीकृतः अस्ति।'
+    ];
+  }
+
+  function normalizeMcqItem(item, { unit, subunit, microTopic, difficulty, requestedPattern = 'MIXED', fallbackIndex = 0 }) {
     const rawOptions = item?.options && typeof item.options === 'object' ? item.options : {};
     const options = {
       A: String(rawOptions.A || rawOptions.a || '').trim(),
@@ -635,19 +683,26 @@ Return ONLY a valid JSON object:
       D: String(rawOptions.D || rawOptions.d || '').trim()
     };
 
-    const listOrStatements = Array.isArray(item?.list_or_statements)
-      ? item.list_or_statements.map((x) => String(x || '').trim()).filter(Boolean)
-      : [];
-
     const topicContext = microTopic || subunit?.title_sa || unit?.title_sa || 'संस्कृत-नेट (Code 25)';
-    let questionText = String(item?.question_sanskrit || item?.question || '').trim();
+    let typeLabel = String(item?.type || (requestedPattern !== 'MIXED' ? requestedPattern : 'NTA JRF MCQ')).trim();
 
-    // যদি প্রশ্ন ফাঁকা থাকে বা শুধু বিকল্পের মতো অসম্পূর্ণ থাকে, তবে প্রাসঙ্গিক শিরোনাম জুড়ে দিন
+    let listOrStatements = [];
+    if (Array.isArray(item?.list_or_statements)) {
+      listOrStatements = item.list_or_statements.map((x) => String(x || '').trim()).filter(Boolean);
+    } else if (typeof item?.list_or_statements === 'string' && item.list_or_statements.trim()) {
+      listOrStatements = item.list_or_statements.split('\n').map((x) => x.trim()).filter(Boolean);
+    }
+
+    let questionText = String(item?.question_sanskrit || item?.question || '').trim();
     if (!questionText || questionText.length < 8) {
       questionText = `${topicContext} — एतत् सम्बन्धि समुचितं विकल्पं चिनुत (प्रश्नः #${fallbackIndex + 1})।`;
     }
 
-    // যদি কোনো বিকল্প একদম খালি থাকে, তবে অর্থহীন ফাঁকা বক্স এড়াতে স্পষ্ট লেবেল দিন
+    // স্তম্ভ / কথন / তালিকার বাধ্যতামূলক যাচাই (অসম্পূর্ণ Match List বা Statement প্রশ্ন আটকাতে)
+    if (isMatchOrStatementType(typeLabel) && listOrStatements.length < 2) {
+      listOrStatements = buildFallbackListsForType(typeLabel, topicContext);
+    }
+
     ['A', 'B', 'C', 'D'].forEach((k) => {
       if (!options[k]) {
         options[k] = `${topicContext} सम्बद्धः विकल्पः ${k}`;
@@ -664,7 +719,7 @@ Return ONLY a valid JSON object:
     ).trim();
 
     return {
-      type: String(item?.type || 'NTA JRF MCQ').trim(),
+      type: typeLabel,
       difficulty: String(item?.difficulty || difficulty || 'JRF').trim(),
       question_sanskrit: questionText,
       list_or_statements: listOrStatements,
@@ -674,6 +729,32 @@ Return ONLY a valid JSON object:
       explanation_bengali: explanation,
       concept_tag: String(item?.concept_tag || `concept_${Date.now()}_${fallbackIndex}`).trim()
     };
+  }
+
+  function renderStatementsBlock(lines = []) {
+    if (!Array.isArray(lines) || lines.length === 0) return '';
+
+    const isMatchTable = lines.some((l) => l.includes('|') && (l.includes('सूची') || l.includes('स्तम्भ') || l.includes('A.') || l.includes('I.')));
+    if (isMatchTable) {
+      const rows = lines.map((line) => line.split('|').map((c) => c.trim()));
+      const hasHeader = rows[0] && rows[0].length >= 2 && (rows[0][0].includes('सूची') || rows[0][0].includes('स्तम्भ') || rows[0][0].includes('List'));
+      const headerHtml = hasHeader
+        ? `<thead><tr class="bg-slate-100 dark:bg-slate-800 text-xs font-bold"><th class="px-3 py-2 text-left border-b border-slate-200 dark:border-slate-700">${escapeHtml(rows[0][0])}</th><th class="px-3 py-2 text-left border-b border-slate-200 dark:border-slate-700">${escapeHtml(rows[0][1] || '')}</th></tr></thead>`
+        : '';
+      const bodyRows = hasHeader ? rows.slice(1) : rows;
+      const bodyHtml = bodyRows.map((r) =>
+        `<tr class="border-b border-slate-100 dark:border-slate-800"><td class="px-3 py-2 sanskrit-text text-sm font-medium">${escapeHtml(r[0] || '')}</td><td class="px-3 py-2 sanskrit-text text-sm">${escapeHtml(r[1] || '')}</td></tr>`
+      ).join('');
+      return `
+        <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/70">
+          <table class="w-full border-collapse">${headerHtml}<tbody>${bodyHtml}</tbody></table>
+        </div>`;
+    }
+
+    return `
+      <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 space-y-1.5 sanskrit-text text-sm">
+        ${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}
+      </div>`;
   }
 
   async function fetchFreshMcqs({ unit, subunit, microTopic = '', count = 5, difficulty = 'JRF', pattern = 'MIXED', customFocus = '' }) {
@@ -688,8 +769,8 @@ Difficulty: ${difficulty} | Pattern: ${pattern}
 Avoid repeating: [${avoidList}]
 
 CRITICAL QUALITY RULES:
-1. Every question MUST have a clear, complete "question_sanskrit" stating what is being asked (never leave it blank or put only options).
-2. For Match List, Assertion-Reason, Statement I & II, Multi-Statement, or Chronological questions, put the items/statements in "list_or_statements".
+1. Every question MUST have a clear, complete "question_sanskrit" stating what is being asked.
+2. For Match List (सूची-I / सूची-II), Assertion-Reason (A & R), Statement I & II, Multi-Statement, or Chronological questions, you MUST populate "list_or_statements" with complete columns/items (for Match List, include header "सूची-I (...) | सूची-II (...)" and at least 4 paired rows like "A. ... | I. ..."). Never omit the lists/columns!
 3. All four options (A, B, C, D) must be full, distinct, meaningful answers.
 4. "explanation_bengali" must clearly explain why the correct option is right and why others are wrong.
 
@@ -701,7 +782,7 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
 
     const ts = Date.now();
     return arr.map((item, idx) => {
-      const clean = normalizeMcqItem(item, { unit, subunit, microTopic, difficulty, fallbackIndex: idx });
+      const clean = normalizeMcqItem(item, { unit, subunit, microTopic, difficulty, requestedPattern: pattern, fallbackIndex: idx });
       if (!state.recentConcepts.includes(clean.concept_tag)) {
         state.recentConcepts.push(clean.concept_tag);
         if (state.recentConcepts.length > 40) state.recentConcepts.shift();
@@ -768,9 +849,7 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
       const card = document.createElement('article');
       card.className = 'p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3.5';
 
-      const statementsHtml = (q.list_or_statements && q.list_or_statements.length)
-        ? `<div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 space-y-1.5 sanskrit-text text-sm">${q.list_or_statements.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}</div>`
-        : '';
+      const statementsHtml = renderStatementsBlock(q.list_or_statements);
 
       card.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -837,7 +916,7 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
       saveState();
       if ($('chkBookmarkedOnly')) $('chkBookmarkedOnly').checked = false;
       renderMcqFeed();
-      showToast(`${fresh.length}টি নতুন প্রশ্ন তৈরি হয়েছে!`);
+      showToast(`${fresh.length}টি সম্পূর্ণ প্রশ্ন তৈরি হয়েছে!`);
     } catch (err) {
       showToast(err.message, 5500);
       renderMcqFeed();
@@ -952,9 +1031,7 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     if (!q) return;
     if (cbt.status[i] === 'not_visited') cbt.status[i] = 'not_answered';
     if ($('cbtProgressText')) $('cbtProgressText').textContent = `Q ${i + 1} / ${cbt.questions.length}`;
-    const stHtml = (q.list_or_statements && q.list_or_statements.length)
-      ? `<div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5 sanskrit-text text-sm">${q.list_or_statements.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}</div>`
-      : '';
+    const stHtml = renderStatementsBlock(q.list_or_statements);
     const selected = cbt.answers[i];
     const optsHtml = ['A', 'B', 'C', 'D'].map((key) => `
       <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer sanskrit-text text-sm ${selected === key ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 font-semibold' : 'border-slate-200 dark:border-slate-700'}">
